@@ -1,0 +1,175 @@
+@startuml bounded-contexts
+
+' ==========================================================================
+' Context Map: Ограниченные контексты платформы "Будущее 2.0"
+' ==========================================================================
+
+title Context Map: Ограниченные контексты платформы "Будущее 2.0"
+
+skinparam rectangle {
+    RoundCorner 15
+    FontSize 13
+}
+
+skinparam component {
+    FontSize 12
+}
+
+skinparam legend {
+    FontSize 11
+}
+
+' --- Цвета доменов задаются inline через #color ---
+
+' ==========================================================================
+' Ограниченные контексты
+' ==========================================================================
+
+rectangle "Пациентский домен\n(Patient Context)" as patient #B3E5FC {
+    component "Регистрация пациентов" as pat_reg
+    component "Демография" as pat_demo
+    component "Запись на приём" as pat_appt
+    component "Управление согласиями" as pat_consent
+}
+
+rectangle "Клинический домен\n(Clinical Context)" as clinical #FFCDD2 {
+    component "Медицинские карты" as cli_records
+    component "Диагнозы" as cli_diag
+    component "Лечение и назначения" as cli_treat
+    component "Рецепты" as cli_prescr
+    note right of clinical
+        <b>Изолированный контекст</b>
+        Содержит чувствительные
+        медицинские данные (ПДн, ФЗ-152).
+        Медкарты и истории болезней
+        <b>не</b> используются для аналитики.
+    end note
+}
+
+rectangle "Финансовый домен\n(Financial Context)" as financial #C8E6C9 {
+    component "Биллинг" as fin_billing
+    component "Платежи" as fin_pay
+    component "Страховые заявки" as fin_insurance
+    component "Финансовая отчётность" as fin_report
+}
+
+rectangle "Банковский домен\n(Banking Context)" as banking #FFF9C4 {
+    component "Кредиты" as bank_credit
+    component "Депозиты и счета" as bank_deposit
+    component "Транзакции" as bank_tx
+    component "Комплаенс (115-ФЗ)" as bank_compl
+    note right of banking
+        Банковская лицензия ЦБ РФ.
+        Жёсткие требования
+        регулятора к изоляции данных.
+    end note
+}
+
+rectangle "ИИ-диагностика\n(AI Diagnostics Context)" as ai #E1BEE7 {
+    component "Инференс моделей" as ai_infer
+    component "Обработка исслед. данных" as ai_research
+    component "Диагностические результаты" as ai_results
+}
+
+rectangle "HR / Персонал\n(HR Context)" as hr #D7CCC8 {
+    component "Управление персоналом" as hr_staff
+    component "Графики смен" as hr_schedule
+    component "Квалификации и сертификаты" as hr_cred
+    component "Расчёт зарплат" as hr_payroll
+}
+
+rectangle "Инвентаризация\n(Inventory Context)" as inventory #FFE0B2 {
+    component "Мед. оборудование" as inv_equip
+    component "Расходные материалы" as inv_supply
+    component "Закупки" as inv_procure
+    component "Фармацевтический склад" as inv_pharma
+}
+
+rectangle "Аналитический домен\n(Analytics Context)" as analytics #B2DFDB {
+    component "Дата-продукты (Data Mesh)" as anl_products
+    component "Self-service BI" as anl_bi
+    component "Отчётность" as anl_report
+    component "Каталог данных" as anl_catalog
+}
+
+rectangle "Интеграционный домен\n(Integration Context)" as integration #CFD8DC {
+    component "Legacy Bridge\n(DWH SQL Server 2008)" as int_legacy
+    component "Anti-Corruption Layers" as int_acl
+    component "Schema Registry" as int_schema
+    component "API Gateway" as int_gw
+}
+
+' ==========================================================================
+' Связи между контекстами (DDD Context Mapping Patterns)
+' ==========================================================================
+
+' --- Patient <-> Clinical: Partnership ---
+patient -[#0277BD,bold]-> clinical : "**Partnership**\nПациент-идентификатор,\nзаписи на приём -> клинические визиты"
+
+' --- Patient -> Financial: Customer/Supplier ---
+patient -[#2E7D32,bold]-> financial : "**Customer/Supplier**\n(Patient = Supplier)\nДемография пациента\nдля выставления счетов"
+
+' --- Clinical -> AI: Open Host Service / Published Language ---
+clinical -[#6A1B9A,bold]-> ai : "**Open Host Service**\n+ Published Language\nИсследования -> AI-инференс\n(HL7 FHIR / DICOM)"
+
+' --- AI -> Clinical: Conformist ---
+ai -[#C62828,bold]-> clinical : "**Conformist**\nРезультаты ИИ-диагностики\nвозвращаются в формате\nклинического домена"
+
+' --- Financial -> Banking: ACL ---
+financial -[#F9A825,bold]-> banking : "**Anti-Corruption Layer**\nОплата мед. услуг\nчерез банковские транзакции.\nACL трансформирует\nмедицинские счета в\nбанковские операции"
+
+' --- Banking -> Financial: ACL ---
+banking -[#2E7D32,bold]-> financial : "**Anti-Corruption Layer**\nИнформация о платежах,\nкредитных продуктах\nдля медицинских услуг"
+
+' --- Clinical -> Inventory: Customer/Supplier ---
+clinical -[#E65100,bold]-> inventory : "**Customer/Supplier**\n(Clinical = Customer)\nНазначения -> списание\nрасходных материалов"
+
+' --- HR -> Clinical: Customer/Supplier ---
+hr -[#4E342E,bold]-> clinical : "**Customer/Supplier**\n(Clinical = Customer)\nГрафики врачей\nдля расписания приёмов"
+
+' --- Patient -> Analytics: Published Language ---
+patient -[#00695C,bold]-> analytics : "**Published Language**\nАнонимизированная\nдемография (Data Products)"
+
+' --- Financial -> Analytics: Published Language ---
+financial -[#00695C,bold]-> analytics : "**Published Language**\nФинансовые метрики,\nотчёты (Data Products)"
+
+' --- Banking -> Analytics: Published Language ---
+banking -[#00695C,bold]-> analytics : "**Published Language**\nБанковские метрики,\nскоринг-статистика\n(Data Products)"
+
+' --- HR -> Analytics: Published Language ---
+hr -[#00695C,bold]-> analytics : "**Published Language**\nHR-метрики\n(Data Products)"
+
+' --- Inventory -> Analytics: Published Language ---
+inventory -[#00695C,bold]-> analytics : "**Published Language**\nИнвентарные остатки,\nзакупочные метрики\n(Data Products)"
+
+' --- Integration -> Legacy (DWH) ---
+' --- Integration обеспечивает ACL для всех доменов к Legacy-системам ---
+integration -[#37474F,bold]-> patient : "**ACL**\nМиграция данных из DWH"
+integration -[#37474F,bold]-> financial : "**ACL**\nИсторические фин. данные"
+integration -[#37474F,bold]-> banking : "**ACL**\nФинтех-миграция"
+
+' --- HR -> Financial: Shared Kernel ---
+hr -[#E65100,bold]-> financial : "**Shared Kernel**\nОбщая модель сотрудника\n(TabNum, ФИО)\nдля расчёта зарплат\nи финансовой отчётности"
+
+' --- Inventory -> Financial: Customer/Supplier ---
+inventory -[#2E7D32,bold]-> financial : "**Customer/Supplier**\n(Inventory = Supplier)\nСчета за закупки\nоборудования и материалов"
+
+' --- AI -> Analytics: Open Host Service ---
+ai -[#00695C,bold]-> analytics : "**Open Host Service**\nМетрики моделей,\nстатистика инференсов\n(без мед. данных)"
+
+' ==========================================================================
+' Легенда
+' ==========================================================================
+
+legend bottom
+    |= Паттерн |= Описание |
+    | **Partnership** | Два контекста развиваются совместно, координируя изменения |
+    | **Customer/Supplier** | Supplier предоставляет данные, Customer зависит от них |
+    | **Conformist** | Downstream принимает модель Upstream без изменений |
+    | **Anti-Corruption Layer (ACL)** | Трансляционный слой защищает домен от чужой модели |
+    | **Published Language** | Стандартизированный формат обмена (HL7 FHIR, ISO 20022, Data Products) |
+    | **Shared Kernel** | Общая минимальная модель, совместно управляемая обоими контекстами |
+    | **Open Host Service** | Публичный API/протокол для интеграции без двусторонних зависимостей |
+end legend
+
+@enduml

@@ -1,0 +1,131 @@
+@startuml c4-container
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_TOP_DOWN()
+
+title C4 Container: Целевая архитектура платформы "Будущее 2.0" (горизонт 3 года)
+
+' ============================================================
+' Внешние актёры
+' ============================================================
+Person(patient, "Пациент", "")
+Person(operator, "Оператор клиники", "")
+Person(bank_client, "Клиент банка", "")
+Person(analyst, "Бизнес-аналитик", "")
+Person(partner, "Партнёр", "")
+
+' ============================================================
+' Внешние системы
+' ============================================================
+System_Ext(payment, "Платёжные системы", "Visa, MC, МИР, СБП")
+System_Ext(gov_registry, "Гос. мед. реестры", "ЕГИСЗ, ФРМО")
+System_Ext(credit_bureau, "БКИ", "НБКИ, Equifax")
+System_Ext(cbr, "ЦБ РФ", "Регуляторная отчётность")
+
+' ============================================================
+' Граница системы "Будущее 2.0"
+' ============================================================
+System_Boundary(platform, "Платформа «Будущее 2.0»") {
+
+    ' --- Точка входа ---
+    Container(api_gw, "API Gateway", "Kong / Envoy", "Единая точка входа: маршрутизация, rate limiting, аутентификация JWT/OAuth2, TLS-терминация.")
+    Container(iam, "Identity & Access Management", "Keycloak", "SSO, RBAC, MFA. Управление учётными записями пациентов, сотрудников, партнёров.")
+
+    ' --- Event Streaming Platform ---
+    Container(kafka, "Event Streaming Platform", "Apache Kafka / Confluent", "Центральная шина событий. Топики по доменам, гарантия at-least-once, retention до 30 дней.")
+    Container(schema_registry, "Schema Registry", "Confluent Schema Registry", "Хранение и валидация Avro/Protobuf-схем событий. Контроль совместимости (backward/forward).")
+
+    ' --- Data Mesh Governance ---
+    Container(data_catalog, "Data Catalog & Mesh Governance", "DataHub / Apache Atlas", "Каталог доменных data-продуктов, lineage, качество данных, SLA, владельцы. Федеративное управление.")
+
+    ' --- Доменные сервисы ---
+    Container(medical_svc, "Medical Domain Services", "Go / Java", "Управление медицинскими записями, назначениями, протоколами лечения. Собственная БД (PostgreSQL).")
+    ContainerDb(medical_db, "Medical DB", "PostgreSQL", "Медицинские карты, назначения, протоколы.")
+
+    Container(patient_svc, "Patient Domain Services", "Go / Java", "Регистрация пациентов, записи на приём, профили, согласия на обработку ПДн.")
+    ContainerDb(patient_db, "Patient DB", "PostgreSQL", "Профили пациентов, расписания, согласия.")
+
+    Container(financial_svc, "Financial Domain Services", "Go / Java", "Банковские операции, кредитные продукты, комплаенс, AML/KYC.")
+    ContainerDb(financial_db, "Financial DB", "PostgreSQL + TimescaleDB", "Транзакции, счета, кредитные досье.")
+
+    Container(ai_svc, "AI Domain Services", "Python (FastAPI)", "ML-модели: диагностика по снимкам, предиктивная аналитика, скоринг. Feature Store.")
+    ContainerDb(ai_db, "AI Feature Store / Model Registry", "Redis + S3 + MLflow", "Фичи, модели, метрики экспериментов.")
+
+    Container(hr_svc, "HR & Admin Domain Services", "Go / Java", "Управление персоналом, расписания врачей, табели, зарплатные ведомости.")
+    ContainerDb(hr_db, "HR DB", "PostgreSQL", "Кадровые данные, штатное расписание.")
+
+    Container(inventory_svc, "Inventory Domain Services", "Go / Java", "Управление складом: медикаменты, оборудование, расходные материалы. Интеграция с фарм-партнёрами.")
+    ContainerDb(inventory_db, "Inventory DB", "PostgreSQL", "Запасы, поставки, партии.")
+
+    ' --- Self-Service BI ---
+    Container(bi_portal, "Self-Service BI Portal", "React + Apache Superset", "Замена Power BI + PowerBuilder. Дашборды, ad-hoc запросы, подписки на отчёты. БЕЗ медкарт и историй болезни.")
+    Container(query_engine, "Query Engine", "Trino / Presto", "Федеративные запросы по доменным data-продуктам через виртуальный слой.")
+
+    ' --- Legacy Bridge (переходный период) ---
+    Container(legacy_esb, "Legacy Bridge: ESB", "Apache Camel", "Адаптер для legacy-интеграций. Anti-Corruption Layer. Постепенно выводится из эксплуатации.")
+    ContainerDb(legacy_dwh, "Legacy DWH", "SQL Server 2008", "Исторические данные. Только чтение после миграции. Планируется полный вывод.")
+
+    ' --- Инфраструктура ---
+    Container(cloud, "Cloud Infrastructure", "Yandex Cloud / K8s", "Managed Kubernetes, S3, VPC, мульти-региональное развёртывание (2-3 региона).")
+}
+
+' ============================================================
+' Связи: Пользователи → Система
+' ============================================================
+Rel(patient, api_gw, "REST / gRPC", "HTTPS")
+Rel(operator, api_gw, "REST / WebSocket", "HTTPS")
+Rel(bank_client, api_gw, "REST / gRPC", "HTTPS")
+Rel(analyst, bi_portal, "HTTPS", "Web UI")
+Rel(partner, api_gw, "REST / EDI", "HTTPS")
+
+' --- API Gateway → Сервисы ---
+Rel(api_gw, iam, "Аутентификация / Авторизация", "OAuth2 / OIDC")
+Rel(api_gw, medical_svc, "Маршрутизация запросов", "gRPC / REST")
+Rel(api_gw, patient_svc, "Маршрутизация запросов", "gRPC / REST")
+Rel(api_gw, financial_svc, "Маршрутизация запросов", "gRPC / REST")
+Rel(api_gw, ai_svc, "Маршрутизация запросов", "gRPC / REST")
+Rel(api_gw, hr_svc, "Маршрутизация запросов", "gRPC / REST")
+Rel(api_gw, inventory_svc, "Маршрутизация запросов", "gRPC / REST")
+
+' --- Доменные сервисы → Kafka ---
+Rel(medical_svc, kafka, "Публикует/потребляет события", "Kafka Protocol")
+Rel(patient_svc, kafka, "Публикует/потребляет события", "Kafka Protocol")
+Rel(financial_svc, kafka, "Публикует/потребляет события", "Kafka Protocol")
+Rel(ai_svc, kafka, "Публикует/потребляет события", "Kafka Protocol")
+Rel(hr_svc, kafka, "Публикует/потребляет события", "Kafka Protocol")
+Rel(inventory_svc, kafka, "Публикует/потребляет события", "Kafka Protocol")
+
+' --- Доменные сервисы → собственные БД ---
+Rel(medical_svc, medical_db, "CRUD", "SQL")
+Rel(patient_svc, patient_db, "CRUD", "SQL")
+Rel(financial_svc, financial_db, "CRUD", "SQL")
+Rel(ai_svc, ai_db, "Features / Models", "Redis Protocol / S3 API")
+Rel(hr_svc, hr_db, "CRUD", "SQL")
+Rel(inventory_svc, inventory_db, "CRUD", "SQL")
+
+' --- Kafka → Schema Registry ---
+Rel(kafka, schema_registry, "Валидация схем", "REST")
+
+' --- BI портал ---
+Rel(bi_portal, query_engine, "SQL-запросы к data-продуктам", "JDBC / REST")
+Rel(query_engine, kafka, "Чтение из streaming data marts", "Kafka Protocol")
+Rel(query_engine, data_catalog, "Обнаружение data-продуктов", "REST")
+Rel(bi_portal, iam, "Авторизация", "OAuth2")
+
+' --- Data Catalog ---
+Rel(data_catalog, schema_registry, "Импорт схем", "REST")
+Rel(data_catalog, kafka, "Метаданные топиков", "REST / Kafka Admin")
+
+' --- Legacy Bridge ---
+Rel(legacy_esb, kafka, "ACL: трансляция событий", "Kafka Protocol")
+Rel(legacy_esb, legacy_dwh, "Чтение исторических данных", "JDBC / ODBC")
+Rel(medical_svc, legacy_esb, "Миграционный период", "REST")
+Rel(financial_svc, legacy_esb, "Миграционный период", "REST")
+
+' --- Внешние системы ---
+Rel(financial_svc, payment, "Платежи", "ISO 8583 / REST")
+Rel(medical_svc, gov_registry, "Медицинские данные", "СМЭВ / REST")
+Rel(financial_svc, credit_bureau, "Кредитные истории", "REST")
+Rel(financial_svc, cbr, "Отчётность", "XML / Защищённый канал")
+
+@enduml

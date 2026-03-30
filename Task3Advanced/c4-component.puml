@@ -1,0 +1,120 @@
+@startuml c4-component
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_TOP_DOWN()
+
+title C4 Component: Data Platform / Self-Service Portal
+
+' ============================================================
+' Внешние элементы
+' ============================================================
+Person(analyst, "Бизнес-аналитик", "Создаёт отчёты, исследует данные через self-service интерфейс.")
+Person(data_owner, "Владелец данных (Domain Owner)", "Публикует и управляет доменными data-продуктами.")
+
+Container_Ext(kafka, "Event Streaming Platform", "Apache Kafka", "Шина доменных событий.")
+Container_Ext(schema_registry, "Schema Registry", "Confluent", "Реестр схем событий.")
+Container_Ext(iam, "IAM", "Keycloak", "Аутентификация и авторизация.")
+Container_Ext(domain_dbs, "Доменные БД", "PostgreSQL и др.", "Источники данных доменных сервисов.")
+
+' ============================================================
+' Граница контейнера: Data Platform / Self-Service Portal
+' ============================================================
+Container_Boundary(data_platform, "Data Platform / Self-Service Portal") {
+
+    ' --- Data Ingestion Layer ---
+    Component(cdc_connector, "CDC Connectors", "Debezium / Kafka Connect", "Change Data Capture из доменных БД. Захватывает изменения в real-time и публикует в Kafka-топики.")
+    Component(batch_ingester, "Batch Ingestion Service", "Apache Spark / Airflow", "Загрузка исторических данных из Legacy DWH (SQL Server 2008). Используется на этапе миграции.")
+    Component(api_ingester, "API Ingestion Gateway", "Go / Java", "Приём данных от внешних источников (партнёры, регуляторы) через REST/SOAP-интерфейсы с валидацией схем.")
+
+    ' --- Stream Processing Layer ---
+    Component(stream_processor, "Stream Processing Engine", "Kafka Streams / Apache Flink", "Обработка потоков событий в реальном времени: обогащение, агрегация, фильтрация, windowing. Формирование streaming data marts.")
+    Component(dlq_handler, "Dead Letter Queue Handler", "Go microservice", "Обработка ошибочных сообщений: повторные попытки, маршрутизация в DLQ-топики, оповещение владельцев доменов.")
+    Component(event_router, "Event Router & Transformer", "Kafka Streams", "Маршрутизация событий между доменами. Трансляция форматов. Anti-Corruption Layer для legacy-интеграций.")
+
+    ' --- Domain Data Products ---
+    Component(clinical_dp, "Clinical Analytics Data Product", "Materialized Views / Iceberg", "Агрегированная клиническая статистика: загруженность, эффективность лечения, NPS. БЕЗ персональных медкарт.")
+    Component(financial_dp, "Financial Analytics Data Product", "Materialized Views / Iceberg", "Финансовые метрики: выручка, маржинальность, кредитный портфель, просрочка. Compliance-совместимый.")
+    Component(operational_dp, "Operational Analytics Data Product", "Materialized Views / Iceberg", "Операционные метрики: складские остатки, HR-статистика, SLA сервисов, утилизация оборудования.")
+    Component(ai_dp, "AI/ML Data Product", "Feature Store / MLflow", "Подготовленные feature-таблицы для ML-моделей, метрики экспериментов, производительность моделей.")
+
+    ' --- Data Catalog & Discovery ---
+    Component(data_catalog, "Data Catalog", "DataHub / Apache Atlas", "Реестр всех data-продуктов с описаниями, владельцами, SLA, классификацией (PII/PHI/PCI).")
+    Component(lineage_tracker, "Data Lineage Tracker", "DataHub Lineage", "Автоматическое отслеживание происхождения данных: от источника через трансформации до data-продукта.")
+    Component(quality_monitor, "Data Quality Monitor", "Great Expectations / dbt tests", "Проверка качества данных: полнота, актуальность, уникальность, допустимые диапазоны. Алерты при нарушении SLA.")
+
+    ' --- Metadata Management ---
+    Component(metadata_store, "Metadata Store", "PostgreSQL + ElasticSearch", "Хранение технических и бизнес-метаданных: схемы, статистика использования, теги, глоссарий терминов.")
+    Component(schema_manager, "Schema Evolution Manager", "Confluent Schema Registry Client", "Управление эволюцией схем: проверка совместимости, версионирование, уведомление потребителей об изменениях.")
+
+    ' --- Query Engine ---
+    Component(query_engine, "Federated Query Engine", "Trino / Presto", "Федеративные SQL-запросы по data-продуктам. Поддержка коннекторов к Kafka, Iceberg, PostgreSQL, S3.")
+    Component(cache_layer, "Query Cache", "Redis / Memcached", "Кэширование результатов частых запросов. TTL на основе SLA data-продукта. Инвалидация при обновлении.")
+    Component(query_optimizer, "Query Optimizer & Governor", "Custom Go service", "Ограничение ресурсоёмких запросов, квоты по пользователям/доменам, приоритизация, планирование выполнения.")
+
+    ' --- Visualization Layer ---
+    Component(dashboards, "Dashboard Engine", "Apache Superset", "Интерактивные дашборды, графики, таблицы. Шаблоны для типовых бизнес-метрик каждого домена.")
+    Component(report_builder, "Ad-hoc Report Builder", "Superset SQL Lab + Custom UI", "SQL-песочница для построения произвольных запросов. Экспорт в Excel/PDF/CSV.")
+    Component(subscription_svc, "Report Subscription Service", "Go microservice", "Подписки на регулярные отчёты: email, Telegram, Slack. Расписание (cron), условные триггеры.")
+
+    ' --- Access Control ---
+    Component(access_control, "Access Control Engine", "OPA (Open Policy Agent)", "Политики доступа к data-продуктам: RBAC + ABAC. Интеграция с IAM через OIDC/SAML.")
+    Component(rls_engine, "Row-Level Security Engine", "Trino RLS / Custom middleware", "Фильтрация данных на уровне строк: по региону, клинике, подразделению. Маскирование PII/PHI-полей.")
+    Component(audit_log, "Audit Logger", "Go microservice + Kafka", "Журнал всех обращений к данным: кто, когда, к какому data-продукту, какой запрос. Compliance-требование.")
+}
+
+' ============================================================
+' Связи: Внешние → Компоненты
+' ============================================================
+Rel(analyst, dashboards, "Просматривает дашборды", "HTTPS")
+Rel(analyst, report_builder, "Строит ad-hoc запросы", "HTTPS")
+Rel(analyst, subscription_svc, "Настраивает подписки", "HTTPS")
+Rel(data_owner, data_catalog, "Публикует data-продукты, задаёт SLA", "HTTPS")
+
+' --- IAM ---
+Rel(access_control, iam, "Проверка токенов, роли", "OIDC / REST")
+Rel(dashboards, access_control, "Авторизация", "Internal API")
+Rel(report_builder, access_control, "Авторизация", "Internal API")
+
+' --- Ingestion ---
+Rel(kafka, cdc_connector, "Доменные события", "Kafka Protocol")
+Rel(cdc_connector, kafka, "CDC-события из доменных БД", "Kafka Protocol")
+Rel(domain_dbs, cdc_connector, "Change Data Capture", "PostgreSQL WAL")
+Rel(api_ingester, kafka, "Внешние данные → события", "Kafka Protocol")
+Rel(batch_ingester, kafka, "Исторические данные", "Kafka Protocol")
+
+' --- Stream Processing ---
+Rel(kafka, stream_processor, "Потоки событий", "Kafka Protocol")
+Rel(stream_processor, clinical_dp, "Формирует клинические метрики", "Iceberg / Materialized Views")
+Rel(stream_processor, financial_dp, "Формирует финансовые метрики", "Iceberg / Materialized Views")
+Rel(stream_processor, operational_dp, "Формирует операционные метрики", "Iceberg / Materialized Views")
+Rel(stream_processor, ai_dp, "Формирует ML-фичи", "Feature Store API")
+Rel(stream_processor, dlq_handler, "Ошибочные сообщения", "Kafka DLQ Topic")
+Rel(event_router, kafka, "Маршрутизация между доменами", "Kafka Protocol")
+Rel(event_router, schema_registry, "Валидация схем", "REST")
+
+' --- Query ---
+Rel(dashboards, query_engine, "SQL-запросы", "JDBC")
+Rel(report_builder, query_engine, "SQL-запросы", "JDBC")
+Rel(query_engine, clinical_dp, "Чтение", "Iceberg / SQL")
+Rel(query_engine, financial_dp, "Чтение", "Iceberg / SQL")
+Rel(query_engine, operational_dp, "Чтение", "Iceberg / SQL")
+Rel(query_engine, ai_dp, "Чтение", "Feature Store API")
+Rel(query_engine, cache_layer, "Кэш результатов", "Redis Protocol")
+Rel(query_optimizer, query_engine, "Квоты и ограничения", "Internal API")
+Rel(query_engine, rls_engine, "Фильтрация строк", "Internal API")
+
+' --- Catalog & Metadata ---
+Rel(data_catalog, metadata_store, "Хранение метаданных", "SQL / REST")
+Rel(data_catalog, lineage_tracker, "Отображение lineage", "Internal API")
+Rel(quality_monitor, data_catalog, "Статус качества данных", "REST")
+Rel(quality_monitor, clinical_dp, "Проверка качества", "SQL / API")
+Rel(quality_monitor, financial_dp, "Проверка качества", "SQL / API")
+Rel(quality_monitor, operational_dp, "Проверка качества", "SQL / API")
+Rel(schema_manager, schema_registry, "Управление схемами", "REST")
+Rel(schema_manager, data_catalog, "Публикация схем", "REST")
+
+' --- Audit ---
+Rel(query_engine, audit_log, "Логирование запросов", "Async / Kafka")
+Rel(audit_log, kafka, "Аудит-события", "Kafka Protocol")
+
+@enduml
