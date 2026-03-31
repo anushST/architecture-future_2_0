@@ -1,0 +1,314 @@
+@startuml event-storming
+
+' ==========================================================================
+' Event Storming: Платформа "Будущее 2.0"
+' ==========================================================================
+' Цветовая схема Event Storming:
+'   Оранжевый — Domain Events
+'   Синий     — Commands
+'   Жёлтый    — Aggregates
+'   Зелёный   — Read Models
+'   Фиолетовый — Policies / Process Managers
+'   Розовый   — External Systems
+' ==========================================================================
+
+title Event Storming: Платформа "Будущее 2.0"\n\n\
+<color:#FF6D00><b>Оранжевый</b></color> — Доменные события  |  \
+<color:#1565C0><b>Синий</b></color> — Команды  |  \
+<color:#F9A825><b>Жёлтый</b></color> — Агрегаты  |  \
+<color:#2E7D32><b>Зелёный</b></color> — Read Models  |  \
+<color:#6A1B9A><b>Фиолетовый</b></color> — Политики  |  \
+<color:#C2185B><b>Розовый</b></color> — Внешние системы
+
+skinparam rectangle {
+    RoundCorner 10
+    FontSize 11
+}
+
+' === Цвета стикеров задаются inline через #color ===
+
+' ==========================================================================
+' 1. ПАЦИЕНТСКИЙ ДОМЕН
+' ==========================================================================
+package "Пациентский домен" as pkg_patient #B3E5FC {
+
+    rectangle "Зарегистрировать\nпациента" as cmd_reg_patient #42A5F5
+    rectangle "**Пациент**" as agg_patient #FFEE58
+    rectangle "ПациентЗарегистрирован\n(PatientRegistered)" as evt_patient_reg #FFAB40
+
+    rectangle "Создать запись\nна приём" as cmd_create_appt #42A5F5
+    rectangle "**Запись на приём**" as agg_appt #FFEE58
+    rectangle "ЗаписьНаПриёмСоздана\n(AppointmentCreated)" as evt_appt_created #FFAB40
+
+    rectangle "Подписать\nсогласие" as cmd_sign_consent #42A5F5
+    rectangle "**Согласие**" as agg_consent #FFEE58
+    rectangle "СогласиеПодписано\n(ConsentSigned)" as evt_consent_signed #FFAB40
+
+    rectangle "Карточка пациента\n(Read Model)" as rm_patient_card #66BB6A
+
+    cmd_reg_patient --> agg_patient
+    agg_patient --> evt_patient_reg
+
+    cmd_create_appt --> agg_appt
+    agg_appt --> evt_appt_created
+
+    cmd_sign_consent --> agg_consent
+    agg_consent --> evt_consent_signed
+
+    evt_patient_reg --> rm_patient_card
+    evt_appt_created --> rm_patient_card
+}
+
+' ==========================================================================
+' 2. КЛИНИЧЕСКИЙ ДОМЕН
+' ==========================================================================
+package "Клинический домен" as pkg_clinical #FFCDD2 {
+
+    rectangle "Поставить\nдиагноз" as cmd_make_diag #42A5F5
+    rectangle "**Медицинская карта**" as agg_medrecord #FFEE58
+    rectangle "ДиагнозПоставлен\n(DiagnosisMade)" as evt_diag_made #FFAB40
+
+    rectangle "Назначить\nлечение" as cmd_prescribe #42A5F5
+    rectangle "**Назначение**" as agg_prescription #FFEE58
+    rectangle "ЛечениеНазначено\n(TreatmentPrescribed)" as evt_treatment #FFAB40
+
+    rectangle "Провести\nисследование" as cmd_examine #42A5F5
+    rectangle "**Исследование**" as agg_examination #FFEE58
+    rectangle "ИсследованиеПроведено\n(ExaminationCompleted)" as evt_exam_done #FFAB40
+
+    rectangle "Журнал визитов\n(Read Model)" as rm_visits #66BB6A
+
+    cmd_make_diag --> agg_medrecord
+    agg_medrecord --> evt_diag_made
+
+    cmd_prescribe --> agg_prescription
+    agg_prescription --> evt_treatment
+
+    cmd_examine --> agg_examination
+    agg_examination --> evt_exam_done
+
+    evt_diag_made --> rm_visits
+    evt_treatment --> rm_visits
+    evt_exam_done --> rm_visits
+}
+
+' ==========================================================================
+' 3. ФИНАНСОВЫЙ ДОМЕН
+' ==========================================================================
+package "Финансовый домен" as pkg_financial #C8E6C9 {
+
+    rectangle "Выставить\nсчёт" as cmd_issue_invoice #42A5F5
+    rectangle "**Счёт**" as agg_invoice #FFEE58
+    rectangle "СчётВыставлен\n(InvoiceIssued)" as evt_invoice #FFAB40
+
+    rectangle "Принять\nоплату" as cmd_receive_payment #42A5F5
+    rectangle "**Платёж**" as agg_payment #FFEE58
+    rectangle "ОплатаПолучена\n(PaymentReceived)" as evt_payment #FFAB40
+
+    rectangle "Отправить\nстраховую заявку" as cmd_submit_claim #42A5F5
+    rectangle "**Страховая заявка**" as agg_claim #FFEE58
+    rectangle "СтраховаяЗаявкаОтправлена\n(InsuranceClaimSubmitted)" as evt_claim #FFAB40
+
+    rectangle "Финансовый дашборд\n(Read Model)" as rm_fin_dash #66BB6A
+
+    rectangle "ОМС / ДМС" as ext_oms #EC407A
+
+    cmd_issue_invoice --> agg_invoice
+    agg_invoice --> evt_invoice
+
+    cmd_receive_payment --> agg_payment
+    agg_payment --> evt_payment
+
+    cmd_submit_claim --> agg_claim
+    agg_claim --> evt_claim
+
+    evt_claim --> ext_oms
+
+    evt_invoice --> rm_fin_dash
+    evt_payment --> rm_fin_dash
+}
+
+' ==========================================================================
+' 4. БАНКОВСКИЙ ДОМЕН
+' ==========================================================================
+package "Банковский домен" as pkg_banking #FFF9C4 {
+
+    rectangle "Создать кредитный\nдоговор" as cmd_create_credit #42A5F5
+    rectangle "**Кредитный договор**" as agg_credit #FFEE58
+    rectangle "КредитныйДоговорСоздан\n(CreditAgreementCreated)" as evt_credit #FFAB40
+
+    rectangle "Провести\nтранзакцию" as cmd_process_tx #42A5F5
+    rectangle "**Транзакция**" as agg_tx #FFEE58
+    rectangle "ТранзакцияПроведена\n(TransactionProcessed)" as evt_tx #FFAB40
+
+    rectangle "Сформировать\nскоринговый отчёт" as cmd_scoring #42A5F5
+    rectangle "**Скоринг**" as agg_scoring #FFEE58
+    rectangle "СкоринговыйОтчётСформирован\n(ScoringReportGenerated)" as evt_scoring #FFAB40
+
+    rectangle "Кредитный портфель\n(Read Model)" as rm_credit_portfolio #66BB6A
+
+    rectangle "БКИ (НБКИ, Equifax)" as ext_bki #EC407A
+    rectangle "ЦБ РФ" as ext_cbr #EC407A
+
+    cmd_create_credit --> agg_credit
+    agg_credit --> evt_credit
+
+    cmd_process_tx --> agg_tx
+    agg_tx --> evt_tx
+
+    cmd_scoring --> agg_scoring
+    agg_scoring --> evt_scoring
+
+    evt_scoring --> ext_bki
+    evt_tx --> ext_cbr
+
+    evt_credit --> rm_credit_portfolio
+    evt_tx --> rm_credit_portfolio
+}
+
+' ==========================================================================
+' 5. ИИ-ДИАГНОСТИКА
+' ==========================================================================
+package "ИИ-диагностика" as pkg_ai #E1BEE7 {
+
+    rectangle "Запустить\nИИ-диагностику" as cmd_run_ai #42A5F5
+    rectangle "**Диагностическая сессия**" as agg_ai_session #FFEE58
+    rectangle "ИИДиагностикаЗавершена\n(AIDiagnosticsCompleted)" as evt_ai_done #FFAB40
+
+    rectangle "Обновить\nмодель" as cmd_update_model #42A5F5
+    rectangle "**ML-модель**" as agg_model #FFEE58
+    rectangle "МодельОбновлена\n(ModelUpdated)" as evt_model_updated #FFAB40
+
+    rectangle "Обнаружить\nаномалию" as cmd_detect_anomaly #42A5F5
+    rectangle "АномалияОбнаружена\n(AnomalyDetected)" as evt_anomaly #FFAB40
+
+    rectangle "Журнал инференсов\n(Read Model)" as rm_inference_log #66BB6A
+
+    cmd_run_ai --> agg_ai_session
+    agg_ai_session --> evt_ai_done
+
+    cmd_update_model --> agg_model
+    agg_model --> evt_model_updated
+
+    cmd_detect_anomaly --> agg_ai_session
+    agg_ai_session --> evt_anomaly
+
+    evt_ai_done --> rm_inference_log
+    evt_anomaly --> rm_inference_log
+}
+
+' ==========================================================================
+' 6. HR / ПЕРСОНАЛ
+' ==========================================================================
+package "HR / Персонал" as pkg_hr #D7CCC8 {
+
+    rectangle "Нанять\nсотрудника" as cmd_hire #42A5F5
+    rectangle "**Сотрудник**" as agg_employee #FFEE58
+    rectangle "СотрудникНанят\n(EmployeeHired)" as evt_hired #FFAB40
+
+    rectangle "Обновить\nграфик" as cmd_update_schedule #42A5F5
+    rectangle "**График смен**" as agg_schedule #FFEE58
+    rectangle "ГрафикОбновлён\n(ScheduleUpdated)" as evt_schedule #FFAB40
+
+    rectangle "Штатное расписание\n(Read Model)" as rm_staff #66BB6A
+
+    cmd_hire --> agg_employee
+    agg_employee --> evt_hired
+
+    cmd_update_schedule --> agg_schedule
+    agg_schedule --> evt_schedule
+
+    evt_hired --> rm_staff
+    evt_schedule --> rm_staff
+}
+
+' ==========================================================================
+' 7. ИНВЕНТАРИЗАЦИЯ
+' ==========================================================================
+package "Инвентаризация" as pkg_inventory #FFE0B2 {
+
+    rectangle "Принять\nтовар" as cmd_receive_item #42A5F5
+    rectangle "**Складская позиция**" as agg_stock_item #FFEE58
+    rectangle "ТоварПолучен\n(ItemReceived)" as evt_item_received #FFAB40
+
+    rectangle "Завершить\nинвентаризацию" as cmd_complete_inv #42A5F5
+    rectangle "**Инвентаризация**" as agg_inventory #FFEE58
+    rectangle "ИнвентаризацияЗавершена\n(InventoryCompleted)" as evt_inv_done #FFAB40
+
+    rectangle "Создать\nзаказ" as cmd_create_order #42A5F5
+    rectangle "**Заказ поставщику**" as agg_order #FFEE58
+    rectangle "ЗаказСоздан\n(OrderCreated)" as evt_order_created #FFAB40
+
+    rectangle "Остатки на складе\n(Read Model)" as rm_stock #66BB6A
+
+    rectangle "Поставщики\n(фарм./электроника)" as ext_suppliers #EC407A
+
+    cmd_receive_item --> agg_stock_item
+    agg_stock_item --> evt_item_received
+
+    cmd_complete_inv --> agg_inventory
+    agg_inventory --> evt_inv_done
+
+    cmd_create_order --> agg_order
+    agg_order --> evt_order_created
+
+    evt_order_created --> ext_suppliers
+    evt_item_received --> rm_stock
+    evt_inv_done --> rm_stock
+}
+
+' ==========================================================================
+' МЕЖКОНТЕКСТНЫЕ ПОДПИСКИ (Policies / Process Managers)
+' ==========================================================================
+
+' --- Политика: При создании записи на приём -> проверить согласие ---
+rectangle "Политика:\nТребуется согласие\nперед приёмом" as pol_consent_check #AB47BC
+evt_appt_created -[#6A1B9A]-> pol_consent_check
+pol_consent_check -[#6A1B9A]-> cmd_sign_consent : "Если нет\nактивного согласия"
+
+' --- Политика: Завершение исследования -> Запуск ИИ-диагностики ---
+rectangle "Политика:\nАвтозапуск\nИИ-анализа" as pol_ai_auto #AB47BC
+evt_exam_done -[#6A1B9A]-> pol_ai_auto
+pol_ai_auto -[#6A1B9A]-> cmd_run_ai : "DICOM / HL7"
+
+' --- Политика: Диагноз поставлен -> Выставить счёт ---
+rectangle "Политика:\nБиллинг\nпосле диагноза" as pol_billing #AB47BC
+evt_diag_made -[#6A1B9A]-> pol_billing
+pol_billing -[#6A1B9A]-> cmd_issue_invoice
+
+' --- Политика: ИИ завершил диагностику -> Результат в клинический домен ---
+rectangle "Политика:\nРезультат ИИ ->\nв медкарту" as pol_ai_result #AB47BC
+evt_ai_done -[#6A1B9A]-> pol_ai_result
+pol_ai_result -[#6A1B9A]-> cmd_make_diag : "Подтверждение\nврачом"
+
+' --- Политика: Аномалия обнаружена -> Уведомление врача ---
+rectangle "Политика:\nУведомить врача\nоб аномалии" as pol_anomaly_alert #AB47BC
+evt_anomaly -[#6A1B9A]-> pol_anomaly_alert
+
+' --- Политика: Счёт выставлен -> Списание со счёта / Кредит ---
+rectangle "Политика:\nАвтооплата\nили кредит" as pol_autopay #AB47BC
+evt_invoice -[#6A1B9A]-> pol_autopay
+pol_autopay -[#6A1B9A]-> cmd_process_tx : "Оплата"
+pol_autopay -[#6A1B9A]-> cmd_create_credit : "Кредит на\nлечение"
+
+' --- Политика: Назначение лечения -> Списание материалов ---
+rectangle "Политика:\nСписание\nрасходников" as pol_stock_deduct #AB47BC
+evt_treatment -[#6A1B9A]-> pol_stock_deduct
+pol_stock_deduct -[#6A1B9A]-> cmd_receive_item : "Корректировка\nостатков"
+
+' --- Политика: Низкий остаток -> Автозаказ ---
+rectangle "Политика:\nАвтозаказ при\nнизком остатке" as pol_reorder #AB47BC
+evt_inv_done -[#6A1B9A]-> pol_reorder
+pol_reorder -[#6A1B9A]-> cmd_create_order : "Если остаток\nниже минимума"
+
+' --- Политика: Новый сотрудник -> Обновить график ---
+rectangle "Политика:\nАвтоназначение\nв график" as pol_schedule_assign #AB47BC
+evt_hired -[#6A1B9A]-> pol_schedule_assign
+pol_schedule_assign -[#6A1B9A]-> cmd_update_schedule
+
+' --- Политика: Скоринговый отчёт -> Решение по кредиту ---
+rectangle "Политика:\nАвтоматическое\nрешение по кредиту" as pol_credit_decision #AB47BC
+evt_scoring -[#6A1B9A]-> pol_credit_decision
+pol_credit_decision -[#6A1B9A]-> cmd_create_credit : "Если скоринг\nпройден"
+
+@enduml

@@ -1,0 +1,294 @@
+# =====================================================
+# CI/CD пайплайн для Terraform — Yandex Cloud
+# =====================================================
+# Автоматизация развёртывания инфраструктуры:
+# - На pull request: валидация, планирование, комментарий в PR
+# - На push в main: применение изменений с подтверждением
+# - Ручной запуск: workflow_dispatch
+# =====================================================
+
+name: "Terraform CI/CD"
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Task2Advanced/**"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "Task2Advanced/**"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Действие (plan / apply / destroy)"
+        required: true
+        default: "plan"
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+
+# Запрет параллельных запусков для одной ветки
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false
+
+# Глобальные переменные окружения
+env:
+  TF_WORKING_DIR: Task2Advanced
+  TF_VAR_yc_token: ${{ secrets.YC_TOKEN }}
+  TF_VAR_yc_cloud_id: ${{ secrets.YC_CLOUD_ID }}
+  TF_VAR_yc_folder_id: ${{ secrets.YC_FOLDER_ID }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# =====================================================
+# Задания (Jobs)
+# =====================================================
+
+jobs:
+  # ---------------------------------------------------
+  # 1. Валидация и планирование (выполняется на каждый PR)
+  # ---------------------------------------------------
+  terraform-plan:
+    name: "Terraform Plan"
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'plan')
+
+    defaults:
+      run:
+        working-directory: ${{ env.TF_WORKING_DIR }}
+
+    steps:
+      # Шаг 1: Получение исходного кода
+      - name: "Checkout"
+        uses: actions/checkout@v4
+
+      # Шаг 2: Установка Terraform
+      - name: "Setup Terraform"
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+          terraform_wrapper: true
+
+      # Шаг 3: Проверка форматирования
+      - name: "Terraform Format Check"
+        id: fmt
+        run: terraform fmt -check -recursive
+        continue-on-error: true
+
+      # Шаг 4: Инициализация с S3-совместимым бэкендом
+      - name: "Terraform Init"
+        id: init
+        run: |
+          terraform init \
+            -backend-config="access_key=${{ secrets.AWS_ACCESS_KEY_ID }}" \
+            -backend-config="secret_key=${{ secrets.AWS_SECRET_ACCESS_KEY }}"
+
+      # Шаг 5: Валидация конфигурации
+      - name: "Terraform Validate"
+        id: validate
+        run: terraform validate -no-color
+
+      # Шаг 6: Планирование изменений
+      - name: "Terraform Plan"
+        id: plan
+        run: |
+          terraform plan -no-color -input=false -out=tfplan 2>&1 | tee plan_output.txt
+          # Сохраняем код выхода
+          echo "exitcode=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+        continue-on-error: true
+
+      # Шаг 7: Санитизация вывода плана (удаление секретов)
+      - name: "Sanitize Plan Output"
+        id: sanitize
+        if: github.event_name == 'pull_request'
+        run: |
+          # Удаляем потенциально чувствительные данные из вывода
+          PLAN_OUTPUT=$(cat plan_output.txt)
+          # Маскируем токены и ключи
+          PLAN_OUTPUT=$(echo "$PLAN_OUTPUT" | sed -E 's/(token|secret|password|key)(\s*=\s*)"[^"]*"/\1\2"***REDACTED***"/gi')
+          # Ограничиваем длину для комментария в PR (GitHub ограничивает 65536 символов)
+          if [ ${#PLAN_OUTPUT} -gt 60000 ]; then
+            PLAN_OUTPUT="${PLAN_OUTPUT:0:60000}
+          ... (вывод обрезан, полный план доступен в логах задания)"
+          fi
+          # Сохраняем в файл для следующего шага
+          echo "$PLAN_OUTPUT" > sanitized_plan.txt
+
+      # Шаг 8: Публикация результата плана в комментарии PR
+      - name: "Comment PR with Plan"
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const planPath = '${{ env.TF_WORKING_DIR }}/sanitized_plan.txt';
+            let planOutput = 'План не найден';
+            try {
+              planOutput = fs.readFileSync(planPath, 'utf8');
+            } catch (e) {
+              planOutput = 'Ошибка чтения файла плана';
+            }
+
+            const fmtResult = '${{ steps.fmt.outcome }}';
+            const initResult = '${{ steps.init.outcome }}';
+            const validateResult = '${{ steps.validate.outcome }}';
+            const planResult = '${{ steps.plan.outcome }}';
+
+            const statusEmoji = (result) => result === 'success' ? ':white_check_mark:' : ':x:';
+
+            const body = `### Terraform Plan Results
+
+            | Этап | Статус |
+            |------|--------|
+            | Format | ${statusEmoji(fmtResult)} \`${fmtResult}\` |
+            | Init | ${statusEmoji(initResult)} \`${initResult}\` |
+            | Validate | ${statusEmoji(validateResult)} \`${validateResult}\` |
+            | Plan | ${statusEmoji(planResult)} \`${planResult}\` |
+
+            <details><summary>Показать план</summary>
+
+            \`\`\`hcl
+            ${planOutput}
+            \`\`\`
+
+            </details>
+
+            *Pusher: @${{ github.actor }}, Action: \`${{ github.event_name }}\`*`;
+
+            // Ищем существующий комментарий бота для обновления
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const botComment = comments.find(comment =>
+              comment.user.type === 'Bot' &&
+              comment.body.includes('### Terraform Plan Results')
+            );
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: body,
+              });
+            }
+
+      # Шаг 9: Завершение с ошибкой, если план не прошёл
+      - name: "Check Plan Status"
+        if: steps.plan.outcome == 'failure'
+        run: exit 1
+
+  # ---------------------------------------------------
+  # 2. Применение изменений (push в main или ручной запуск)
+  # ---------------------------------------------------
+  terraform-apply:
+    name: "Terraform Apply"
+    runs-on: ubuntu-latest
+    if: >
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'apply')
+
+    # Окружение с правилами защиты (настраивается в GitHub Settings)
+    environment:
+      name: production
+      url: "https://console.cloud.yandex.ru"
+
+    defaults:
+      run:
+        working-directory: ${{ env.TF_WORKING_DIR }}
+
+    steps:
+      # Шаг 1: Получение исходного кода
+      - name: "Checkout"
+        uses: actions/checkout@v4
+
+      # Шаг 2: Установка Terraform
+      - name: "Setup Terraform"
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+          terraform_wrapper: false
+
+      # Шаг 3: Инициализация
+      - name: "Terraform Init"
+        run: |
+          terraform init \
+            -backend-config="access_key=${{ secrets.AWS_ACCESS_KEY_ID }}" \
+            -backend-config="secret_key=${{ secrets.AWS_SECRET_ACCESS_KEY }}"
+
+      # Шаг 4: Планирование (повторное для безопасности)
+      - name: "Terraform Plan"
+        run: terraform plan -no-color -input=false -out=tfplan
+
+      # Шаг 5: Применение изменений
+      - name: "Terraform Apply"
+        run: terraform apply -auto-approve -input=false tfplan
+
+      # Шаг 6: Вывод результатов
+      - name: "Show Outputs"
+        run: terraform output -no-color
+
+  # ---------------------------------------------------
+  # 3. Удаление инфраструктуры (только ручной запуск)
+  # ---------------------------------------------------
+  terraform-destroy:
+    name: "Terraform Destroy"
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
+
+    # Окружение с обязательным подтверждением
+    environment:
+      name: production
+      url: "https://console.cloud.yandex.ru"
+
+    defaults:
+      run:
+        working-directory: ${{ env.TF_WORKING_DIR }}
+
+    steps:
+      # Шаг 1: Получение исходного кода
+      - name: "Checkout"
+        uses: actions/checkout@v4
+
+      # Шаг 2: Установка Terraform
+      - name: "Setup Terraform"
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+          terraform_wrapper: false
+
+      # Шаг 3: Инициализация
+      - name: "Terraform Init"
+        run: |
+          terraform init \
+            -backend-config="access_key=${{ secrets.AWS_ACCESS_KEY_ID }}" \
+            -backend-config="secret_key=${{ secrets.AWS_SECRET_ACCESS_KEY }}"
+
+      # Шаг 4: Планирование удаления
+      - name: "Terraform Plan Destroy"
+        run: terraform plan -destroy -no-color -input=false
+
+      # Шаг 5: Удаление инфраструктуры
+      - name: "Terraform Destroy"
+        run: terraform destroy -auto-approve -input=false
